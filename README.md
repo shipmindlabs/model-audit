@@ -160,7 +160,9 @@ invoice.save()
 ```
 
 A record carries the model label, the primary key, the `Action` (`CREATED`,
-`UPDATED` or `DELETED`), the actor, the `Changeset` and a timestamp;
+`UPDATED` or `DELETED`), the actor, the `Changeset`, a timestamp and the
+correlation id of the request that caused it — see [one id across a request and
+its saves](#one-id-across-a-request-and-its-saves);
 `record.as_dict()` flattens all of it for logging. Since signals carry no
 call-site actor, the recorder reads the ambient one — wrap the request or job
 in `actor_context()` to attribute the change, otherwise it is recorded as
@@ -320,6 +322,31 @@ For the duration of an audited request the actor is bound as the ambient one,
 so model records written by the view are attributed to the same party without
 threading anything through. The record's own actor is resolved after the view,
 which is what makes a sign-in endpoint report the user it authenticated.
+
+### One id across a request and its saves
+
+A request record and the model records written while serving it are joinable
+only if they share an id. The middleware binds one for the duration of the
+request, next to the ambient actor, and both kinds of record carry it as
+`correlation`:
+
+```python
+request_record.correlation   # '9f3c0b1e...'
+audit_record.correlation     # the same id
+```
+
+Outside a request there is nothing to correlate and the field is `None`. A job
+that wants the same join binds an id of its own:
+
+```python
+from model_audit import correlation_context
+
+with correlation_context("nightly-reconcile-2026-05-04"):
+    reconcile()
+```
+
+The binding is context-local like the actor's, with the same caveat: it follows
+`await` inside a task but is not inherited by threads started within the block.
 
 ## Where the records go
 

@@ -34,6 +34,11 @@ from model_audit.actor import (
     resolve_actor,
     set_current_actor,
 )
+from model_audit.correlation import (
+    current_correlation,
+    reset_correlation,
+    set_correlation,
+)
 from model_audit.redaction import DEFAULT_REDACTOR, REDACTED, Redactor
 
 __all__ = [
@@ -119,6 +124,7 @@ class RequestRecord:
     duration_ms: float
     at: datetime
     error: str | None = None
+    correlation: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return a plain mapping for logging or serialization."""
@@ -133,6 +139,7 @@ class RequestRecord:
             "duration_ms": self.duration_ms,
             "at": self.at.isoformat(),
             "error": self.error,
+            "correlation": self.correlation,
         }
 
 
@@ -374,7 +381,9 @@ class AuditMiddleware:
 
     Place it after the authentication middleware: the actor of an audited
     request is bound as the ambient one for the duration of the view, so model
-    records written along the way are attributed to the same party.
+    records written along the way are attributed to the same party. A
+    correlation id is bound next to it, so those records and the request's own
+    can be joined afterwards.
     """
 
     sync_capable = True
@@ -400,7 +409,8 @@ class AuditMiddleware:
         if route.capture & Capture.HEADERS:
             payload["headers"] = _headers(request, redactor)
 
-        token = set_current_actor(_request_actor(request))
+        actor_token = set_current_actor(_request_actor(request))
+        correlation_token = set_correlation()
         started = perf_counter()
         try:
             response = self.get_response(request)
@@ -413,7 +423,8 @@ class AuditMiddleware:
             self._record(request, route, payload, started, status=response.status_code)
             return response
         finally:
-            reset_current_actor(token)
+            reset_correlation(correlation_token)
+            reset_current_actor(actor_token)
 
     def _record(
         self,
@@ -439,5 +450,6 @@ class AuditMiddleware:
                 duration_ms=round((perf_counter() - started) * 1000, 3),
                 at=timezone.now(),
                 error=error,
+                correlation=current_correlation(),
             )
         )

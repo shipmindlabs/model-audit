@@ -12,6 +12,13 @@ from model_audit.actor import (
     resolve_actor,
     set_current_actor,
 )
+from model_audit.correlation import (
+    correlation_context,
+    current_correlation,
+    new_correlation_id,
+    reset_correlation,
+    set_correlation,
+)
 from model_audit.diff import MISSING, Changeset, FieldChange, diff
 from model_audit.http import (
     WRITE_METHODS,
@@ -72,17 +79,22 @@ __all__ = [
     "RouteMap",
     "actor_context",
     "audit_routes",
+    "correlation_context",
     "current_actor",
+    "current_correlation",
     "diff",
     "is_registered",
     "is_sensitive",
+    "new_correlation_id",
     "redact",
     "redact_data",
     "register",
     "registered_models",
+    "reset_correlation",
     "reset_current_actor",
     "resolve_actor",
     "routes",
+    "set_correlation",
     "set_current_actor",
     "subscribe",
     "subscribe_requests",

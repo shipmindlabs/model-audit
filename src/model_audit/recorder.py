@@ -21,6 +21,7 @@ from django.db.models.signals import post_delete, post_init, post_save
 from django.utils import timezone
 
 from model_audit.actor import Actor, resolve_actor
+from model_audit.correlation import current_correlation
 from model_audit.diff import Changeset, diff
 from model_audit.redaction import DEFAULT_REDACTOR, Redactor
 
@@ -67,6 +68,7 @@ class AuditRecord:
     actor: Actor
     changes: Changeset
     at: datetime
+    correlation: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return a plain mapping for logging or serialization."""
@@ -77,6 +79,7 @@ class AuditRecord:
             "actor": self.actor.as_dict(),
             "changes": self.changes.as_dict(),
             "at": self.at.isoformat(),
+            "correlation": self.correlation,
         }
 
 
@@ -253,6 +256,7 @@ def _on_post_save(
             actor=resolve_actor(None, ambient=True),
             changes=registration.redactor.changeset(changes),
             at=timezone.now(),
+            correlation=current_correlation(),
         )
     )
 
@@ -273,5 +277,6 @@ def _on_post_delete(sender: type[Model], instance: Model, **kwargs: Any) -> None
             actor=resolve_actor(None, ambient=True),
             changes=registration.redactor.changeset(diff(stored, {})),
             at=timezone.now(),
+            correlation=current_correlation(),
         )
     )
