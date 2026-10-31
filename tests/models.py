@@ -23,3 +23,13 @@ class Note(models.Model):
 
     class Meta:
         app_label = "tests"
+
+
+class Counter(models.Model):
+    """A row with a number that is usually bumped with ``F("views") + 1``."""
+
+    label = models.CharField(max_length=100, default="")
+    views = models.IntegerField(default=0)
+
+    class Meta:
+        app_label = "tests"

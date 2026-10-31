@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import Any, Final
 
 from django.core.exceptions import FieldDoesNotExist
 from django.db.models import Model
@@ -184,6 +184,35 @@ def _audited(field: Any, registration: _Registration) -> bool:
     return any(name in registration.fields for name in names)
 
 
+class _Expression(str):
+    """Stand-in for a value that is a query expression, not data.
+
+    After ``article.views = F("views") + 1`` the attribute holds a
+    ``CombinedExpression`` until the row is reloaded. The recorder never queries,
+    so it cannot know the resulting number; recording the object itself would hand
+    receivers something ``json.dumps`` refuses and kill the save from inside a
+    signal. The marker says "changed by an expression" and serializes as a string.
+    """
+
+    __slots__ = ()
+
+    def __new__(cls) -> _Expression:
+        return super().__new__(cls, "[expression]")
+
+    def __repr__(self) -> str:
+        return "EXPRESSION"
+
+
+#: Recorded in place of any value that carries ``resolve_expression`` (``F``,
+#: ``Value``, ``Func`` and their combinations). ``value is EXPRESSION`` tells it
+#: apart from a stored string that happens to read the same.
+EXPRESSION: Final[_Expression] = _Expression()
+
+
+def _is_expression(value: Any) -> bool:
+    return hasattr(value, "resolve_expression")
+
+
 def _snapshot(instance: Model, registration: _Registration) -> dict[str, Any]:
     deferred = instance.get_deferred_fields()
     values: dict[str, Any] = {}
@@ -192,7 +221,8 @@ def _snapshot(instance: Model, registration: _Registration) -> dict[str, Any]:
         # triggers a query for the related object.
         if field.attname in deferred or not _audited(field, registration):
             continue
-        values[field.attname] = getattr(instance, field.attname)
+        value = getattr(instance, field.attname)
+        values[field.attname] = EXPRESSION if _is_expression(value) else value
     return values
 
 

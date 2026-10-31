@@ -33,6 +33,7 @@ from model_audit.http import (
     unsubscribe_requests,
 )
 from model_audit.recorder import (
+    EXPRESSION,
     NOISY_FIELDS,
     Action,
     AuditRecord,
@@ -58,6 +59,7 @@ __version__ = "0.1.0"
 __all__ = [
     "ANONYMOUS",
     "DEFAULT_REDACTOR",
+    "EXPRESSION",
     "MISSING",
     "NOISY_FIELDS",
     "REDACTED",
