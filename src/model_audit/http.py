@@ -35,6 +35,7 @@ from model_audit.actor import (
     set_current_actor,
 )
 from model_audit.correlation import (
+    clean_correlation_id,
     current_correlation,
     reset_correlation,
     set_correlation,
@@ -383,7 +384,8 @@ class AuditMiddleware:
     request is bound as the ambient one for the duration of the view, so model
     records written along the way are attributed to the same party. A
     correlation id is bound next to it, so those records and the request's own
-    can be joined afterwards.
+    can be joined afterwards. The id is the middleware's own unless the project
+    names the headers whose id it trusts.
     """
 
     sync_capable = True
@@ -394,6 +396,11 @@ class AuditMiddleware:
         declared = getattr(settings, "MODEL_AUDIT_ROUTES", None)
         if declared is not None:
             audit_routes(declared)
+        # An id in a header is caller-controlled, so none is trusted until a
+        # project names the headers its gateway actually sets.
+        self.correlation_headers: tuple[str, ...] = tuple(
+            getattr(settings, "MODEL_AUDIT_CORRELATION_HEADERS", None) or ()
+        )
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
         route = _routes.match(request.path, request.method or "GET")
@@ -410,7 +417,7 @@ class AuditMiddleware:
             payload["headers"] = _headers(request, redactor)
 
         actor_token = set_current_actor(_request_actor(request))
-        correlation_token = set_correlation()
+        correlation_token = set_correlation(self._inbound_correlation(request))
         started = perf_counter()
         try:
             response = self.get_response(request)
@@ -425,6 +432,14 @@ class AuditMiddleware:
         finally:
             reset_correlation(correlation_token)
             reset_current_actor(actor_token)
+
+    def _inbound_correlation(self, request: HttpRequest) -> str | None:
+        """Return the id the caller sent, or ``None`` to generate one."""
+        for name in self.correlation_headers:
+            identifier = clean_correlation_id(request.headers.get(name))
+            if identifier is not None:
+                return identifier
+        return None
 
     def _record(
         self,

@@ -348,6 +348,37 @@ with correlation_context("nightly-reconcile-2026-05-04"):
 The binding is context-local like the actor's, with the same caveat: it follows
 `await` inside a task but is not inherited by threads started within the block.
 
+#### An id that arrives in a header
+
+The id is the middleware's own by default, because an id that arrives in a
+header is caller-controlled: anyone can repeat one and make two unrelated
+requests read as a single piece of work. Where a gateway or an upstream service
+already stamps a request id, name the headers worth trusting and the trail
+joins the logs that carry it:
+
+```python
+# settings.py
+MODEL_AUDIT_CORRELATION_HEADERS = ["X-Request-ID"]
+```
+
+The first header present wins, and its value is adopted only if it reads like
+an id — at most 128 characters of letters, digits and `-._:+=/@`. Anything
+empty, longer or carrying control characters is refused and a fresh id is
+generated instead, so a caller cannot write a newline into a log line or an
+oversized value into a column. `clean_correlation_id()` applies the same check
+to an id taken from anywhere else, such as a message attribute:
+
+```python
+from model_audit import clean_correlation_id, correlation_context
+
+with correlation_context(clean_correlation_id(message.headers.get("request-id"))):
+    handle(message)
+```
+
+It returns `None` for a value it will not carry, and `correlation_context(None)`
+generates an id, so a refused value costs the join with the upstream log rather
+than the trail itself.
+
 ## Where the records go
 
 There is no audit table here, no storage setting and no migration: the library

@@ -13,6 +13,7 @@ from model_audit.actor import (
     set_current_actor,
 )
 from model_audit.correlation import (
+    clean_correlation_id,
     correlation_context,
     current_correlation,
     new_correlation_id,
@@ -81,6 +82,7 @@ __all__ = [
     "RouteMap",
     "actor_context",
     "audit_routes",
+    "clean_correlation_id",
     "correlation_context",
     "current_actor",
     "current_correlation",

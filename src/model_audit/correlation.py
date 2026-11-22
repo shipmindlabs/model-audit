@@ -5,10 +5,15 @@ they carry a shared id. The id lives in a context variable next to the ambient
 actor: the middleware binds one for the duration of the request, and a job can
 bind one of its own. Outside any binding there is nothing to correlate, so the
 id is ``None``.
+
+An id that comes from outside the process is not taken as given:
+:func:`clean_correlation_id` decides whether a caller-supplied value reads like
+an id at all.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
@@ -16,6 +21,8 @@ from typing import Final
 from uuid import uuid4
 
 __all__ = [
+    "MAX_CORRELATION_LENGTH",
+    "clean_correlation_id",
     "correlation_context",
     "current_correlation",
     "new_correlation_id",
@@ -27,10 +34,32 @@ _current_correlation: Final[ContextVar[str | None]] = ContextVar(
     "model_audit_correlation", default=None
 )
 
+# An id is a token, not a payload: it ends up in log lines and in columns.
+MAX_CORRELATION_LENGTH: Final[int] = 128
+
+_SAFE_CORRELATION: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9._:+=/@-]+")
+
 
 def new_correlation_id() -> str:
     """Return a fresh id to tie a request and its records together."""
     return uuid4().hex
+
+
+def clean_correlation_id(value: object) -> str | None:
+    """Return ``value`` as an id fit to carry in a record, or ``None``.
+
+    Ids that arrive from outside the process -- a gateway header, a message
+    attribute -- reach log lines and database columns, so a value is accepted
+    only when it reads like a short token of unreserved characters, and is
+    refused rather than trimmed otherwise. What a refusal means is up to the
+    caller: binding ``None`` generates an id instead.
+    """
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()
+    if not candidate or len(candidate) > MAX_CORRELATION_LENGTH:
+        return None
+    return candidate if _SAFE_CORRELATION.fullmatch(candidate) else None
 
 
 def current_correlation() -> str | None:
